@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { hashPasscode, isValidPasscode, verifyPasscode } from "../lib/passcode";
+import { hashPasscode, isValidPasscode, needsRehash, verifyPasscode } from "../lib/passcode";
 import { EMBEDDING_DIMENSIONS, toVectorLiteral } from "../lib/rag";
 import { clientIp } from "../lib/rate-limit";
 
 describe("invite passcode hashing", () => {
   it("stores a salted scrypt hash, never the passcode", async () => {
     const hash = await hashPasscode("orchid-42");
-    expect(hash).toMatch(/^scrypt\$[\w-]+\$[\w-]+$/);
+    expect(hash).toMatch(/^scrypt\$16384\$8\$1\$[\w-]+\$[\w-]+$/); // cost parameters are stored with the hash
     expect(hash).not.toContain("orchid-42");
     expect(await hashPasscode("orchid-42")).not.toBe(hash); // fresh salt every time
   });
@@ -17,6 +17,16 @@ describe("invite passcode hashing", () => {
     expect(await verifyPasscode("orchid-43", hash)).toBe(false);
     expect(await verifyPasscode(undefined, hash)).toBe(false);
     expect(await verifyPasscode("orchid-42", "plain-text")).toBe(false);
+  });
+
+  it("still verifies legacy hashes and flags them for rehashing", async () => {
+    const modern = await hashPasscode("orchid-42");
+    const [, , , , salt, hash] = modern.split("$");
+    const legacy = ["scrypt", salt, hash].join("$"); // same N=16384,r=8,p=1 defaults, parameters not stored
+    expect(await verifyPasscode("orchid-42", legacy)).toBe(true);
+    expect(needsRehash(legacy)).toBe(true);
+    expect(needsRehash(modern)).toBe(false);
+    expect(await verifyPasscode("orchid-42", ["scrypt", "999999999", "8", "1", "x", "y"].join("$"))).toBe(false);
   });
 
   it("enforces passcode length", () => {

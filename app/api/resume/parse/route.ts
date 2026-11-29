@@ -5,6 +5,8 @@ import mammoth from "mammoth";
 import { deleteResumeObject, storeResume } from "@/lib/resume-storage";
 import { getAriUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { sleep } from "@/lib/async";
+import { sanitizeText } from "@/lib/sanitize";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 export async function POST(req: Request) {
@@ -40,7 +42,7 @@ export async function POST(req: Request) {
       text = await ocrResume(file.name, file.type, buffer);
       source = "ocr";
     } else return NextResponse.json({ error: "Supported file types are PDF, DOCX, TXT, PNG, and JPG. Legacy DOC files are not supported." }, { status: 415 });
-    text = text.replace(/\s+/g, " ").trim().slice(0, 24000);
+    text = sanitizeText(text.replace(/\s+/g, " "), 24000);
     if (!text) return NextResponse.json({ error: "No readable text was found. Try a clearer PDF or image, or paste the resume text." }, { status: 422 });
     const storageKey = await storeResume(file.name, file.type, buffer);
     const skills = ["Python", "TypeScript", "JavaScript", "React", "SQL", "system design", "experimentation", "leadership", "machine learning", "product analytics", "Kubernetes", "AWS", "communication"];
@@ -95,7 +97,7 @@ async function ocrResume(filename: string, contentType: string, buffer: Buffer) 
   const deadline = Date.now() + 45000;
   let status = "pending";
   while (Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, 1200));
+    await sleep(1200); // yields to the event loop between polls instead of blocking
     const response = await fetch(`${base}/job/${encodeURIComponent(jobId)}/status`, { headers, signal: AbortSignal.timeout(8000), cache: "no-store" });
     if (!response.ok) throw new Error(`Resume OCR status check failed (${response.status}).`);
     const result = await response.json() as { status?: string };

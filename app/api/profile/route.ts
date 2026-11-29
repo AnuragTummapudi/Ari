@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAriUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { profileUpdateSchema, validate } from "@/lib/validation";
 
 export const runtime = "nodejs";
 
@@ -27,9 +28,9 @@ export async function PATCH(req: Request) {
   const user = await getAriUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   try {
-    const body = await req.json() as { targetRole?: unknown; preferredResumeId?: unknown };
-    const targetRole = typeof body.targetRole === "string" ? body.targetRole.trim() : undefined;
-    const preferredResumeId = typeof body.preferredResumeId === "string" ? body.preferredResumeId : undefined;
+    const parsed = validate(profileUpdateSchema, await req.json().catch(() => null));
+    if (!parsed.ok) return parsed.response;
+    const { targetRole, preferredResumeId } = parsed.data;
     if (targetRole !== undefined && targetRole.length > 160) return NextResponse.json({ error: "Target role is too long." }, { status: 400 });
     if (preferredResumeId !== undefined && !(await prisma.userResume.findFirst({ where: { id: preferredResumeId, userId: user.id }, select: { id: true } }))) {
       return NextResponse.json({ error: "That resume is not in your profile." }, { status: 404 });

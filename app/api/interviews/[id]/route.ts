@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getInterviewIdFromAccessToken } from "@/lib/interview-access";
 import { getAriUser } from "@/lib/auth";
+import { sanitizeText } from "@/lib/sanitize";
+import { cacheKeys, invalidate } from "@/lib/cache";
 
 export const runtime = "nodejs";
 
@@ -64,7 +66,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!interview) return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
     let claims = interview.candidate.resumeClaims;
     if (typeof body.resumeText === "string" && body.resumeText.trim()) {
-      const text = body.resumeText.trim().slice(0, 24000);
+      const text = sanitizeText(body.resumeText, 24000);
       const skills = ["Python", "TypeScript", "JavaScript", "React", "SQL", "system design", "experimentation", "leadership", "machine learning", "product analytics"].filter(skill => text.toLowerCase().includes(skill.toLowerCase()));
       const projectClaims = text.split(/(?<=[.!?])\s+/).filter((s: string) => /\d|led|built|owned|launched|reduced|increased|improved|designed/i.test(s)).slice(0, 12);
       claims = { excerpt: text.slice(0, 1600), extractedSkills: skills, projectClaims };
@@ -81,6 +83,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       sourceExcerpt: claimObject?.excerpt,
     }));
     const updated = await prisma.interview.update({ where: { id: interviewId }, data: updateData as never });
+    if (interview.roomName) await invalidate([cacheKeys.agentContext(interview.roomName)]); // agent must see the new resume
     return NextResponse.json({ id: updated.id, ready: true });
   } catch { return NextResponse.json({ error: "Could not save consent and resume context" }, { status: 503 }); }
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { AgentDispatchClient } from "livekit-server-sdk";
 import { prisma } from "@/lib/prisma";
 import { verifyInterviewAccessToken } from "@/lib/interview-access";
+import { retry } from "@/lib/async";
 
 export const runtime = "nodejs";
 
@@ -22,13 +23,15 @@ export async function POST(request: Request) {
     const host = LIVEKIT_URL.replace(/^wss:/, "https:").replace(/^ws:/, "http:");
     const client = new AgentDispatchClient(host, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
     const name = process.env.LIVEKIT_AGENT_NAME || "ari-interviewer";
-    const existing = await client.listDispatch(interview.roomName);
+    const room = interview.roomName;
+    // LiveKit API calls are retried with exponential backoff (lib/async.ts) to ride out brief network blips.
+    const existing = await retry(() => client.listDispatch(room));
     const named = existing.filter(dispatch => dispatch.agentName === name);
     if (body.retry) {
-      for (const dispatch of named) await client.deleteDispatch(dispatch.id, interview.roomName);
+      for (const dispatch of named) await client.deleteDispatch(dispatch.id, room);
     }
     if (body.retry || !named.length) {
-      await client.createDispatch(interview.roomName, name);
+      await retry(() => client.createDispatch(room, name));
     }
     return NextResponse.json({ status: "connecting" });
   } catch (error) {

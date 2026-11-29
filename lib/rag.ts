@@ -7,7 +7,5 @@ export function toVectorLiteral(value: unknown): string | null {
   return `[${value.join(",")}]`;
 }
 
-export function isInternalRequest(req: Request) {
-  const secret = process.env.INTERNAL_API_SECRET;
-  return Boolean(secret) && req.headers.get("x-internal-secret") === secret;
-}
+// Re-exported for the agent routes; the constant-time check lives in lib/security.ts.
+export { isInternalRequest } from "./security";
