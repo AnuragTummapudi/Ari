@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { RoomEvent, Track, type RemoteParticipant, type RemoteTrack, type RemoteTrackPublication } from "livekit-client";
 import { useRoomContext } from "@livekit/components-react";
 import { audioRms, SpeakingGate } from "@/lib/speaking";
+import { parseAgentMessage } from "@/lib/realtime";
 
 const VISEMES = [
   "viseme_aa", "viseme_E", "viseme_I", "viseme_O", "viseme_U",
@@ -188,30 +189,31 @@ export default function AriVoiceRouter({ onChatSender }: { onChatSender: (sender
     };
 
     const onDataReceived = (payload: Uint8Array) => {
-      try {
-        const data = JSON.parse(new TextDecoder().decode(payload));
-        if (data.type === "turn_persisted" && data.turn) {
+      // parseAgentMessage (lib/realtime.ts) decodes and schema-validates the packet; malformed,
+      // oversized or unknown messages return null and are dropped without affecting the room.
+      const data = parseAgentMessage(payload);
+      if (!data) return;
+      switch (data.type) {
+        case "turn_persisted":
           window.dispatchEvent(new CustomEvent("ari:turn", { detail: data.turn }));
           // Ensure audio is unmuted when a new turn arrives
           for (const route of routes.values()) {
             if (route.element) route.element.muted = false;
           }
-        }
-        else if (data.type === "agent_state" && data.state && data.state !== "speaking") {
-          window.dispatchEvent(new CustomEvent("ari:state", { detail: data.state }));
-        }
-        else if (data.type === "agent_interrupted") {
+          break;
+        case "agent_state":
+          if (data.state !== "speaking") window.dispatchEvent(new CustomEvent("ari:state", { detail: data.state }));
+          break;
+        case "agent_interrupted":
           onInterrupt();
-        }
-        else if (data.type === "user_transcription" && data.transcript) {
+          break;
+        case "user_transcription":
           // Only surface candidate transcripts when Ari is not speaking.
           // With endpointing=manual in the backend STT, partials shouldn't arrive
           // while Ari speaks — this is defence-in-depth against any latency slip.
-          if (!speaking.ari) {
-            window.dispatchEvent(new CustomEvent("ari:user-speech", { detail: data }));
-          }
-        }
-      } catch {}
+          if (!speaking.ari) window.dispatchEvent(new CustomEvent("ari:user-speech", { detail: data }));
+          break;
+      }
     };
 
     const onMicChange = (event: Event) => {

@@ -1,23 +1,31 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyInterviewAccessToken } from "@/lib/interview-access";
+import { integrityEventSchema, parseJsonBody } from "@/lib/validation";
+import { recordSessionEvent } from "@/lib/analytics/store";
 
 export const runtime = "nodejs";
-const allowed = ["tab_hidden", "camera_unavailable", "face_absent", "multiple_faces"];
+
+// Candidate browser → API: log a tab switch or camera event. Context for reviewers only, never scored.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const { id }=await params;
-  if(!verifyInterviewAccessToken(req.headers.get("x-interview-access"),id))return NextResponse.json({error:"Interview access expired"},{status:401});
+  const { id } = await params;
+  if (!verifyInterviewAccessToken(req.headers.get("x-interview-access"), id)) return NextResponse.json({ error: "Interview access expired" }, { status: 401 });
+  const parsed = await parseJsonBody(req, integrityEventSchema);
+  if (!parsed.ok) return parsed.response;
+  const { event, at, durationMs } = parsed.data;
   try {
-    const body = await req.json();
-    if (!allowed.includes(body.event)) return NextResponse.json({ error: "Unsupported event" }, { status: 400 });
     const interview = await prisma.interview.findUnique({ where: { id } });
     if (!interview) return NextResponse.json({ error: "Interview not found" }, { status: 404 });
     const previous = Array.isArray(interview.integrityEvents) ? interview.integrityEvents : [];
-    const entry = { event: body.event, at: body.at || new Date().toISOString(), durationMs: Math.max(0, Number(body.durationMs) || 0) };
-    const updatedEvents = [...previous, entry].slice(-100);
-    await prisma.interview.update({ where: { id }, data: { integrityEvents: updatedEvents } });
+    const entry = { event, at: at || new Date().toISOString(), durationMs };
+    await prisma.interview.update({ where: { id }, data: { integrityEvents: [...previous, entry].slice(-100) } });
+    await recordSessionEvent(
+      { interviewId: id, roleId: interview.roleId, candidateId: interview.candidateId, isPractice: interview.isPractice, status: interview.status },
+      { type: event, at: new Date(entry.at), durationMs },
+    );
     return NextResponse.json({ ok: true }, { status: 201 });
-  } catch {
+  } catch (error) {
+    console.error("Integrity event persistence failed", error);
     return NextResponse.json({ error: "Could not save event" }, { status: 503 });
   }
 }

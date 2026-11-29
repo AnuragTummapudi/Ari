@@ -3,7 +3,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { AccessToken } from "livekit-server-sdk";
 import { prisma } from "@/lib/prisma";
 import { verifyInterviewAccessToken } from "@/lib/interview-access";
-import { verifyPasscode } from "@/lib/passcode";
+import { hashPasscode, needsRehash, verifyPasscode } from "@/lib/passcode";
 
 export const runtime = "nodejs";
 
@@ -21,6 +21,11 @@ export async function POST(req: Request) {
   if (interview.status === "COMPLETED") return NextResponse.json({ error: "This interview is already complete" }, { status: 410 });
   if (interview.passcodeHash && !(await verifyPasscode(body.passcode, interview.passcodeHash))) {
     return NextResponse.json({ error: body.passcode ? "That passcode is incorrect." : "Enter the passcode from your invitation.", passcodeRequired: true }, { status: 401 });
+  }
+  // The passcode was just verified, so this is the one moment its plaintext is available: upgrade old-format hashes.
+  if (interview.passcodeHash && needsRehash(interview.passcodeHash) && typeof body.passcode === "string") {
+    const upgraded = await hashPasscode(body.passcode);
+    await prisma.interview.update({ where: { id: interview.id }, data: { passcodeHash: upgraded } }).catch(() => {});
   }
   const { LIVEKIT_API_KEY: apiKey, LIVEKIT_API_SECRET: apiSecret, LIVEKIT_URL: url } = process.env;
   if (!apiKey || !apiSecret || !url) return NextResponse.json({ error: "Live interview service is not configured" }, { status: 503 });
