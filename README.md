@@ -184,6 +184,9 @@ Use [`.env.example`](.env.example) as the source template. Never commit real cre
 | `AWS_ENDPOINT_URL_S3` | Optional | — | Object Storage S3 endpoint |
 | `AWS_REGION` | Optional | — | Object Storage region, if required by the bucket configuration |
 | `NEXT_PUBLIC_ARI_AVATAR_GLB` | Optional | — | Browser-visible avatar path; defaults to `/avatars/ari.glb` |
+| `CRON_SECRET` | Required for cron | — | Authenticates the daily Vercel Cron call to `/api/cron/cleanup` |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Optional | — | Redis cache (Upstash REST); falls back to an in-memory cache |
+| `MONGODB_URI` / `MONGODB_DB` | Optional | — | MongoDB analytics for `/api/analytics/roles/:id`; disabled when unset |
 
 `NEXT_PUBLIC_` values are included in browser code; never put secrets in variables with that prefix. Do not add `APP_URL` to Vercel for this architecture—the worker needs it to call back to Vercel.
 
